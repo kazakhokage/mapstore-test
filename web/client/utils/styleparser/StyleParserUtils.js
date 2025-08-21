@@ -597,6 +597,40 @@ const paintCross = (ctx, cx, cy, r, p) => {
 };
 
 /**
+ * helper to draw a multi-path SVG with known viewBox (moved outside switch)
+ */
+function drawSvgPaths(ctx, { cx, cy, radius, hasFill, hasStroke, symbolizer }, paths, vb) {
+    const maxSide = Math.max(vb.w, vb.h);
+    const scale = (radius * 2) / maxSide;
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(scale, scale);
+    // center on the SVG's viewBox center
+    ctx.translate(-(vb.x + vb.w / 2), -(vb.y + vb.h / 2));
+
+    const fillColor   = symbolizer.fill ?? symbolizer.color ?? '#333333';
+    const strokeColor = symbolizer.strokeColor ?? symbolizer.stroke ?? '#f2f2f2';
+
+    for (const d of paths) {
+        const p = new Path2D(d);
+        if (hasFill) {
+            ctx.fillStyle = fillColor;
+            ctx.globalAlpha = symbolizer.fillOpacity ?? 1;
+            ctx.fill(p);
+        }
+        if (hasStroke) {
+            ctx.strokeStyle = strokeColor;
+            ctx.globalAlpha = symbolizer.strokeOpacity ?? 1;
+            ctx.lineWidth = (symbolizer.strokeWidth || 1) / scale; // keep visual stroke width constant
+            ctx.stroke(p);
+        }
+    }
+
+    ctx.restore();
+}
+
+/**
  * draw on a canvas the mark symbol
  * @param {object} symbolizer mark symbolizer
  * @returns {object} { width, height, canvas }
@@ -607,9 +641,9 @@ export const drawWellKnownNameImageFromSymbolizer = (symbolizer) => {
         const { image, ...other } = imagesCache[id];
         return { ...other, canvas: image };
     }
-    const hasStroke = !!symbolizer?.strokeWidth
-        && !!symbolizer?.strokeOpacity;
-    const hasFill = !!symbolizer?.fillOpacity
+    const hasStroke = (symbolizer?.strokeOpacity ?? 1) > 0
+        && !!symbolizer?.strokeWidth;
+    const hasFill = (symbolizer?.fillOpacity ?? 1) > 0
         && !(symbolizer.wellKnownName || '').includes('shape://');
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d');
@@ -625,13 +659,13 @@ export const drawWellKnownNameImageFromSymbolizer = (symbolizer) => {
     canvas.setAttribute('height', height + strokePadding * 2);
 
     if (hasFill) {
-        const fill = tinycolor(symbolizer.color);
-        fill.setAlpha(symbolizer.fillOpacity);
+        const fill = tinycolor(symbolizer.fill ?? symbolizer.color);
+        fill.setAlpha(symbolizer.fillOpacity ?? 1);
         ctx.fillStyle = fill.toRgbString();
     }
     if (hasStroke) {
-        const stroke = tinycolor(symbolizer.strokeColor);
-        stroke.setAlpha(symbolizer.strokeOpacity);
+        const stroke = tinycolor(symbolizer.strokeColor ?? symbolizer.stroke);
+        stroke.setAlpha(symbolizer.strokeOpacity ?? 1);
         ctx.strokeStyle = stroke.toRgbString();
         ctx.lineWidth = symbolizer.strokeWidth;
         ctx.lineJoin = 'round';
@@ -742,6 +776,68 @@ export const drawWellKnownNameImageFromSymbolizer = (symbolizer) => {
         ctx.closePath();
         break;
     }
+    case 'Custom': {
+        // Custom shape with exact SVG path
+        ctx.save();
+        ctx.translate(cx, cy);
+        // Scale to fit the radius (original path is ~112x127, so we scale to fit)
+        const scale = (radius * 2) / 127;
+        ctx.scale(scale, scale);
+        ctx.translate(-56, -64); // Center the shape
+
+        // Create path using Path2D
+        const customPath = new Path2D('M 52.8525 1.73552C54.8437 0.515293 57.349 0.515191 59.4043 1.73552L108.863 30.2551C110.919 31.4113 112.139 33.5953 112.139 35.9719V93.0099C112.139 95.3864 110.919 97.5705 108.863 98.7267L59.4043 127.246C57.4132 128.467 54.9079 128.467 52.8525 127.246L3.39355 98.7267C2.36589 98.1487 1.53024 97.3784 0.952148 96.3508C0.309824 95.323 0.0537109 94.2306 0.0537109 93.0744V35.9719C0.0537109 33.5953 1.27388 31.4112 3.39355 30.2551L52.8525 1.73552ZM78.2881 36.423C74.7554 36.423 71.9289 39.2488 71.9287 42.7814V74.4484L45.3369 42.6535L43.4102 40.341C41.2905 37.7075 37.7572 36.4865 34.7383 36.4865C30.5632 36.4865 27.5439 39.2492 27.5439 42.6535V86.2668C27.5439 89.7996 30.3705 92.6262 33.9033 92.6262C37.4361 92.6261 40.2627 89.7995 40.2627 86.2668V54.6652L68.7812 88.7082C70.9009 91.3417 74.4342 92.5617 77.4531 92.5617C81.6281 92.5616 84.6464 89.7999 84.6465 86.3957V42.7814C84.6463 39.2489 81.8207 36.4231 78.2881 36.423Z');
+
+        // Apply transformations to stroke/fill operations
+        if (hasFill) {
+            ctx.fillStyle = (symbolizer.fill ?? symbolizer.color) || '#333333';
+            ctx.globalAlpha = symbolizer.fillOpacity ?? 1;
+            ctx.fill(customPath);
+        }
+        if (hasStroke) {
+            ctx.strokeStyle = (symbolizer.strokeColor ?? symbolizer.stroke) || '#f2f2f2';
+            ctx.globalAlpha = symbolizer.strokeOpacity ?? 1;
+            ctx.lineWidth = (symbolizer.strokeWidth || 1) / scale;
+            ctx.stroke(customPath);
+        }
+
+        ctx.restore();
+        break;
+    }
+
+    case 'petroleum_green': {
+        const vb = { x: -53, y: 0, w: 448, h: 448 };
+        const paths = [
+            'm170.667969 128c84.8125 0 170.664062-21.980469 170.664062-64s-85.851562-64-170.664062-64-170.667969 21.980469-170.667969 64 85.855469 64 170.667969 64zm74.664062-74.667969h21.335938c5.890625 0 10.664062 4.777344 10.664062 10.667969s-4.773437 10.667969-10.664062 10.667969h-21.335938c-5.890625 0-10.664062-4.777344-10.664062-10.667969s4.773437-10.667969 10.664062-10.667969zm0 0',
+            'm330.667969 115.160156c-37.484375 24.4375-101.851563 34.171875-160 34.171875-58.148438 0-122.515625-9.734375-160-34.171875v85.234375c-6.558594 6.136719-10.398438 14.632813-10.667969 23.605469 0 42.019531 85.855469 64 170.667969 64s170.664062-21.980469 170.664062-64c-.269531-8.972656-4.109375-17.46875-10.664062-23.605469zm0 0',
+            'm330.667969 275.160156c-37.484375 24.4375-101.851563 34.171875-160 34.171875-58.148438 0-122.515625-9.734375-160-34.171875v85.234375c-6.558594 6.136719-10.398438 14.632813-10.667969 23.605469 0 42.019531 85.855469 64 170.667969 64s170.664062-21.980469 170.664062-64c-.269531-8.972656-4.109375-17.46875-10.664062-23.605469zm0 0'
+        ];
+        drawSvgPaths(ctx, { cx, cy, radius, hasFill, hasStroke, symbolizer }, paths, vb);
+        break;
+    }
+
+    case 'orange': {
+        const vb = { x: -53, y: 0, w: 448, h: 448 };
+        const paths = [
+            'm170.667969 128c84.8125 0 170.664062-21.980469 170.664062-64s-85.851562-64-170.664062-64-170.667969 21.980469-170.667969 64 85.855469 64 170.667969 64zm74.664062-74.667969h21.335938c5.890625 0 10.664062 4.777344 10.664062 10.667969s-4.773437 10.667969-10.664062 10.667969h-21.335938c-5.890625 0-10.664062-4.777344-10.664062-10.667969s4.773437-10.667969 10.664062-10.667969zm0 0',
+            'm330.667969 115.160156c-37.484375 24.4375-101.851563 34.171875-160 34.171875-58.148438 0-122.515625-9.734375-160-34.171875v85.234375c-6.558594 6.136719-10.398438 14.632813-10.667969 23.605469 0 42.019531 85.855469 64 170.667969 64s170.664062-21.980469 170.664062-64c-.269531-8.972656-4.109375-17.46875-10.664062-23.605469zm0 0',
+            'm330.667969 275.160156c-37.484375 24.4375-101.851563 34.171875-160 34.171875-58.148438 0-122.515625-9.734375-160-34.171875v85.234375c-6.558594 6.136719-10.398438 14.632813-10.667969 23.605469 0 42.019531 85.855469 64 170.667969 64s170.664062-21.980469 170.664062-64c-.269531-8.972656-4.109375-17.46875-10.664062-23.605469zm0 0'
+        ];
+        drawSvgPaths(ctx, { cx, cy, radius, hasFill, hasStroke, symbolizer }, paths, vb);
+        break;
+    }
+
+    case 'red': {
+        const vb = { x: -53, y: 0, w: 448, h: 448 };
+        const paths = [
+            'm170.667969 128c84.8125 0 170.664062-21.980469 170.664062-64s-85.851562-64-170.664062-64-170.667969 21.980469-170.667969 64 85.855469 64 170.667969 64zm74.664062-74.667969h21.335938c5.890625 0 10.664062 4.777344 10.664062 10.667969s-4.773437 10.667969-10.664062 10.667969h-21.335938c-5.890625 0-10.664062-4.777344-10.664062-10.667969s4.773437-10.667969 10.664062-10.667969zm0 0',
+            'm330.667969 115.160156c-37.484375 24.4375-101.851563 34.171875-160 34.171875-58.148438 0-122.515625-9.734375-160-34.171875v85.234375c-6.558594 6.136719-10.398438 14.632813-10.667969 23.605469 0 42.019531 85.855469 64 170.667969 64s170.664062-21.980469 170.664062-64c-.269531-8.972656-4.109375-17.46875-10.664062-23.605469zm0 0',
+            'm330.667969 275.160156c-37.484375 24.4375-101.851563 34.171875-160 34.171875-58.148438 0-122.515625-9.734375-160-34.171875v85.234375c-6.558594 6.136719-10.398438 14.632813-10.667969 23.605469 0 42.019531 85.855469 64 170.667969 64s170.664062-21.980469 170.664062-64c-.269531-8.972656-4.109375-17.46875-10.664062-23.605469zm0 0'
+        ];
+        drawSvgPaths(ctx, { cx, cy, radius, hasFill, hasStroke, symbolizer }, paths, vb);
+        break;
+    }
+
     default:
         ctx.arc(cx, cy, radius, 0, 2 * Math.PI);
     }
